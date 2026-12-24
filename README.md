@@ -1,30 +1,108 @@
+# Excel AI Analyst with MCP
 
-# AI Excel Analyst
+Upload Excel workbooks and ask questions or request edits in plain English. A LangChain agent backed by an Excel MCP server reads, edits, and charts workbooks through natural conversation.
 
-A Next.js chat interface backed by FastAPI, OpenRouter, and the pinned Excel MCP server. Users can upload, preview, download, and delete workbooks, then ask the agent to inspect or edit them. Saved write ranges appear as short table previews in chat. The visible `Charts` sheet contains charts only; chart source summaries are kept on a hidden `_ChartData` sheet.
+```
+Browser (Next.js chat)
+        ↓ /api/*
+    FastAPI backend
+        ↓ tool calls
+    Excel MCP server (uvx)
+        ↓
+    .xlsx workbooks
+```
 
-## Run with Docker Compose
+---
 
-1. Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY` to a valid key. Keep `.env` private.
-2. From this directory run `docker compose up --build -d`.
-3. Open `http://localhost:3000`. The FastAPI health endpoint and API docs are at `http://localhost:8003/` and `http://localhost:8003/docs`.
+## Tech Stack
 
-`FRONTEND_PORT` and `BACKEND_PORT` in `.env` optionally change the host ports. The backend listens on port 8003 inside Docker, and Next.js routes `/api/*` to `http://backend:8003/*` on the Compose network. When using nondefault host ports, open the corresponding frontend port. The browser does not need the backend's internal Docker address. For a custom deployment topology, set `BACKEND_INTERNAL_URL` before building the frontend image.
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js, TypeScript |
+| Backend | Python, FastAPI |
+| Agent | LangChain (tool-calling agent) |
+| LLM | OpenRouter (any tool-calling model) |
+| Excel tools | Excel MCP server via `uvx` |
+| Deployment | Docker Compose |
 
-Uploads and agent-created workbooks persist in `workbooks/` beside this README through the Compose bind mount. Existing files in that directory are shown on startup. The backend uses `UPLOAD_DIR=/excel_files` inside Docker; when run directly, it defaults to this project's `workbooks/` directory. You can override `UPLOAD_DIR` with an absolute directory for a direct backend run. Keep the directory writable and backed up if its workbooks matter.
+---
 
-## Run without Docker
+## What it does
 
-Install the packages in `backend/requirements.txt`, install `uv` so `uvx` is on `PATH`, and set `OPENROUTER_API_KEY`. In `backend/`, run `uvicorn main:app --host 0.0.0.0 --port 8003`. In `frontend/`, run `npm install --legacy-peer-deps` and `npm run dev`. Next.js then routes `/api/*` to `http://localhost:8003/*`. Set `BACKEND_INTERNAL_URL` before starting or building Next.js if the backend has another reachable address.
+- **Upload** `.xlsx` / `.xls` workbooks via drag-and-drop
+- **Preview** sheet data as tables in the browser
+- **Ask questions** — agent reads cells, formulas, and ranges
+- **Request edits** — agent writes values, creates formulas, and formats cells
+- **Chart generation** — agent creates chart source data on a hidden `_ChartData` sheet; visible `Charts` sheet contains the charts
+- **Download** the edited workbook
+- **Delete** workbooks you no longer need
 
-The upload and preview API accepts `.xlsx` and `.xls`. The agent's Excel MCP editing and chart workflow is intended for `.xlsx` workbooks. The sample workbooks in `samples/` are examples; the application reads active files from `workbooks/`.
+---
 
-## Checks before deployment
+## Quickstart
 
-- Confirm `.env` contains a working `OPENROUTER_API_KEY` and is not committed.
-- Run `docker compose config --quiet` and `docker compose up --build -d` from this directory, then check `docker compose ps` for a healthy backend.
-- Open the frontend, upload a test `.xlsx`, preview it, ask a simple read question, perform a small edit, and download the result. Verify the workbook appears in `workbooks/` and survives `docker compose down` followed by `docker compose up -d`.
-- Test the delete button with a disposable workbook; deletion removes the saved file from `workbooks/`.
-- Run `python -m unittest discover -s tests -v` from `backend/` in an environment with its Python dependencies. MCP integration tests also require the pinned `uvx` server.
+```bash
+cp .env.example .env        # add OPENROUTER_API_KEY
+docker compose up --build -d
+# Frontend: http://localhost:3000
+# API docs: http://localhost:8003/docs
+```
 
-See [docs/architecture.md](docs/architecture.md) for the request and workbook flows.
+---
+
+## Project Structure
+
+```
+backend/
+  main.py               — FastAPI app, file upload/delete endpoints
+  agents/
+    graph.py            — LangChain agent graph
+    chart_prepare.py    — Chart data preparation agent
+    chart_review.py     — Chart review/correction agent
+    formula_cache.py    — Formula caching for performance
+frontend/
+  app/                  — Next.js App Router pages
+  components/           — Chat UI, file manager, table preview
+workbooks/              — Uploaded and agent-created files (bind mount)
+samples/                — Example .xlsx files for testing
+docs/
+  architecture.md       — Request flow and workbook lifecycle
+```
+
+---
+
+## Key Design Points
+
+- **MCP integration** — Excel operations go through the Model Context Protocol server (`uvx`), keeping the agent layer clean of direct file manipulation
+- **Chart separation** — chart source data lives on a hidden `_ChartData` sheet; the visible `Charts` sheet contains only rendered charts
+- **Write previews** — after any write range operation, the agent returns a short table preview in chat so the user can verify the edit
+- **File persistence** — `workbooks/` is a Docker bind mount, so files survive `docker compose down`
+
+---
+
+## Configuration
+
+| Variable | Description |
+|---|---|
+| `OPENROUTER_API_KEY` | Required |
+| `FRONTEND_PORT` | Host port for Next.js (default `3000`) |
+| `BACKEND_PORT` | Host port for FastAPI (default `8003`) |
+| `BACKEND_INTERNAL_URL` | Backend URL baked into Next.js build (custom topologies) |
+| `UPLOAD_DIR` | Workbook storage path inside Docker (`/excel_files`) |
+
+---
+
+## Running Tests
+
+```bash
+cd backend
+python -m unittest discover -s tests -v
+```
+
+MCP integration tests require `uvx` on `PATH`.
+
+---
+
+## License
+
+MIT
